@@ -3,6 +3,7 @@ import express, { Router } from 'express';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import { authRouter } from './modules/auth/auth.routes';
 import { healthRouter } from './modules/health/health.routes';
+import { organizationRouter } from './modules/organizations/organization.routes';
 
 // Builds the Express app without starting the server, so tests can use it with Supertest.
 export function createApp() {
@@ -16,6 +17,7 @@ export function createApp() {
   const api = Router();
   api.use('/health', healthRouter);
   api.use('/auth', authRouter);
+  api.use('/organizations', organizationRouter);
   app.use('/api', api);
 
   // Order matters: these two must come after every route.

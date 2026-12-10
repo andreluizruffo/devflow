@@ -9,3 +9,12 @@ export function validateBody(schema: ZodType): RequestHandler {
     next();
   };
 }
+
+// Validates URL parameters (e.g. an id must be a UUID). Nothing is reassigned: Express 5
+// rebuilds req.params for each route, and our params are plain strings anyway.
+export function validateParams(schema: ZodType): RequestHandler {
+  return (req, _res, next) => {
+    schema.parse(req.params);
+    next();
+  };
+}

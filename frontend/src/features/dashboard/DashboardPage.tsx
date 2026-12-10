@@ -1,56 +1,56 @@
-import { useMutation } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
-import { Button } from '../../components/Button';
+import { Link } from 'react-router';
+import { EmptyState, ErrorState, LoadingState } from '../../components/PageState';
+import { getErrorMessage } from '../../lib/api';
 import { useAuth } from '../auth/use-auth';
+import { roleLabels } from '../organizations/roles';
+import { useOrganization } from '../organizations/use-organization';
 
-const roleLabels = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member' } as const;
-
-// First protected page. Clients, projects and tasks arrive in phases 04–07.
+// Home of the current organization. Clients, projects and tasks arrive in phases 04–07.
 export function DashboardPage() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-  const logoutMutation = useMutation({
-    mutationFn: logout,
-    onSettled: () => navigate('/login', { replace: true }),
-  });
+  const { user } = useAuth();
+  const { current, isLoading, error } = useOrganization();
 
   if (!user) return null;
   const firstName = user.name.split(' ')[0];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-          <span className="text-lg font-semibold tracking-tight text-indigo-400">DevFlow</span>
-          <div className="flex items-center gap-4">
-            <span className="hidden text-sm text-slate-400 sm:inline">{user.email}</span>
-            <Button
-              variant="secondary"
-              loading={logoutMutation.isPending}
-              onClick={() => logoutMutation.mutate()}
-            >
-              Log out
-            </Button>
-          </div>
+    <>
+      <h1 className="text-3xl font-bold tracking-tight">Welcome, {firstName}</h1>
+
+      <section className="mt-8" aria-labelledby="current-org">
+        <h2 id="current-org" className="text-sm font-medium uppercase tracking-wide text-slate-400">
+          Current organization
+        </h2>
+
+        <div className="mt-3">
+          {isLoading && <LoadingState />}
+          {error !== null && !isLoading && <ErrorState message={getErrorMessage(error)} />}
+          {!isLoading && error === null && !current && (
+            <EmptyState title="You are not in any organization yet">
+              <Link to="/organizations/new" className="text-indigo-400 hover:text-indigo-300">
+                Create one
+              </Link>
+            </EmptyState>
+          )}
+          {current && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+              <h3 className="text-xl font-semibold">{current.name}</h3>
+              <p className="mt-1 text-sm text-slate-400">
+                You are {roleLabels[current.role].toLowerCase()} ·{' '}
+                {current.memberCount === 1 ? '1 member' : `${current.memberCount} members`}
+              </p>
+              <div className="mt-4 flex gap-4 text-sm">
+                <Link to="/organization" className="text-indigo-400 hover:text-indigo-300">
+                  Manage members
+                </Link>
+                <Link to="/organizations/new" className="text-indigo-400 hover:text-indigo-300">
+                  New organization
+                </Link>
+              </div>
+            </div>
+          )}
         </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-4 py-10">
-        <h1 className="text-3xl font-bold tracking-tight">Welcome, {firstName}</h1>
-        <p className="mt-2 text-slate-400">Your organizations</p>
-
-        <ul className="mt-6 grid gap-4 sm:grid-cols-2">
-          {user.organizations.map((organization) => (
-            <li
-              key={organization.id}
-              className="rounded-xl border border-slate-800 bg-slate-900/60 p-5"
-            >
-              <p className="font-semibold">{organization.name}</p>
-              <p className="mt-1 text-sm text-slate-400">{roleLabels[organization.role]}</p>
-            </li>
-          ))}
-        </ul>
-      </main>
-    </div>
+      </section>
+    </>
   );
 }

@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { env } from '../../config/env';
 import { AppError } from '../../errors/app-error';
 import { Prisma } from '../../generated/prisma/client';
 import { signAccessToken } from '../../lib/jwt';
 import { hashPassword, verifyPassword } from '../../lib/password';
+import { slugify } from '../../lib/slug';
 import { generateRefreshToken, hashToken } from '../../lib/tokens';
 import { userRepository, type UserProfileRecord } from '../users/user.repository';
 import type { LoginInput, RegisterInput } from './auth.schemas';
@@ -45,18 +45,6 @@ function toProfile(record: UserProfileRecord): UserProfile {
       role: membership.role,
     })),
   };
-}
-
-function slugify(text: string): string {
-  const base = text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  // A short random suffix keeps slugs unique even for organizations with the same name.
-  return `${base || 'org'}-${randomBytes(3).toString('hex')}`;
 }
 
 async function createSession(record: UserProfileRecord): Promise<Session> {

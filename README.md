@@ -4,7 +4,7 @@
 
 DevFlow is a SaaS for freelancers and small teams to manage clients, projects and tasks on a Kanban board, with an AI assistant that suggests tasks from a project description.
 
-> **Status: in progress.** Authentication and the multi-tenant data model are done and tested. Organizations, clients, projects, the Kanban board, the AI assistant and the public demo are next (see [Roadmap](#roadmap)).
+> **Status: in progress.** Authentication, the multi-tenant data model and organizations (members, roles, isolation) are done and tested. Clients, projects, the Kanban board, the AI assistant and the public demo are next (see [Roadmap](#roadmap)).
 
 ## Tech stack
 
@@ -24,6 +24,12 @@ DevFlow is a SaaS for freelancers and small teams to manage clients, projects an
   - Refresh token in an `httpOnly`, `SameSite=Strict` cookie, stored in the database **only as a SHA-256 hash**.
   - **Refresh token rotation with reuse detection:** every refresh revokes the token used; if an old token is replayed, every session of that user is revoked.
   - Session restored on page reload; protected and guest-only routes.
+- **Organizations, members and roles**
+  - A user can belong to many organizations, with one role in each: `OWNER` (everything), `ADMIN` (rename, add and remove members) or `MEMBER` (read only). The owner is the creator and can never be demoted, removed or leave; nobody can change their own role.
+  - Members are added by the email of an existing account; roles are changed in place; anyone except the owner can leave.
+  - **Isolation is enforced by one middleware**, `requireMembership`: the organization id in the URL is only an address. The middleware looks up, in the database, whether the authenticated user is a member of that organization and with which role. A non-member gets the same `404` as a non-existent id, so nobody can discover which organizations exist. Every later module (clients, projects, tasks) reads the organization from that verified membership, never from the raw request.
+  - 17 integration tests cover the cross-organization attempts (read, rename, delete, list/add/change/remove members on someone else's organization) and the whole role matrix.
+  - Frontend: organization switcher in the header (remembered across reloads), members page with add/change role/remove/leave, organization rename and deletion, new organization page.
 - **Multi-tenant data model**
   - Every business table carries `organizationId`.
   - A **composite foreign key** makes the database itself reject a task that points to a project of another organization — even if the application code has a bug.
@@ -36,6 +42,33 @@ frontend (Vite, :5173) ──/api──▶ backend (Express, :3333) ──▶ Po
 ```
 
 Backend flow: **Route → Controller → Service → Repository → Prisma**. Controllers only deal with HTTP; business rules live in services; database access is isolated in repositories. The backend never trusts `organizationId`, `userId` or roles sent by the client: they always come from the verified token and the database.
+
+### Request pipeline of an organization route
+
+```
+PATCH /api/organizations/:organizationId
+  authenticate          → user id from the verified JWT
+  validateParams        → organizationId must be a UUID (400 otherwise)
+  requireMembership     → membership row for (organization, user) must exist (404) with an allowed role (403)
+  validateBody          → Zod schema for the payload
+  controller → service  → business rules (who can change whose role, owner protection)
+```
+
+### API
+
+| Method | Route                                                    | Who                                               |
+| ------ | -------------------------------------------------------- | ------------------------------------------------- |
+| POST   | `/api/auth/register` · `/login` · `/refresh` · `/logout` | public                                            |
+| GET    | `/api/auth/me`                                           | authenticated                                     |
+| GET    | `/api/organizations`                                     | authenticated                                     |
+| POST   | `/api/organizations`                                     | authenticated (becomes owner)                     |
+| GET    | `/api/organizations/:id`                                 | any member                                        |
+| PATCH  | `/api/organizations/:id`                                 | owner, admin                                      |
+| DELETE | `/api/organizations/:id`                                 | owner                                             |
+| GET    | `/api/organizations/:id/members`                         | any member                                        |
+| POST   | `/api/organizations/:id/members`                         | owner, admin (admin role: owner only)             |
+| PATCH  | `/api/organizations/:id/members/:userId`                 | owner                                             |
+| DELETE | `/api/organizations/:id/members/:userId`                 | owner, admin (members only), or yourself to leave |
 
 ### Authentication flow
 
@@ -93,7 +126,7 @@ Demo login after seeding: `demo@devflow.dev` / `devflow123`.
 - [x] Project setup: monorepo, strict TypeScript, lint, tests, CI
 - [x] Database: Prisma schema, migrations, seed, tenant constraints
 - [x] Authentication: register, login, refresh rotation, logout, protected routes
-- [ ] Organizations: members, roles, cross-organization isolation tests
+- [x] Organizations: members, roles, cross-organization isolation tests
 - [ ] Clients
 - [ ] Projects: budget, deadlines, status
 - [ ] Tasks: priority, assignee, due date

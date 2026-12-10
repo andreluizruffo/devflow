@@ -1,57 +1,23 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
-import { AuthProvider } from './features/auth/AuthProvider';
 import { setAccessToken } from './lib/api';
+import {
+  activeSession,
+  demoOrganization,
+  demoUser,
+  json,
+  mockApi,
+  noSession,
+  renderApp,
+} from './test/render-app';
 
-const user = {
-  id: 'user-1',
-  name: 'Ana Souza',
-  email: 'ana@example.com',
-  organizations: [{ id: 'org-1', name: 'Ana Studio', slug: 'ana-studio', role: 'OWNER' }],
-};
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-const noSession = () =>
-  json(401, { error: { code: 'INVALID_REFRESH_TOKEN', message: 'Session expired' } });
-
-// Fake API: each key is "METHOD /path". Any other request fails the test.
-function mockApi(routes: Record<string, () => Response>) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const key = `${init?.method ?? 'GET'} ${String(input)}`;
-    const handler = routes[key];
-    if (!handler) throw new Error(`Unexpected request: ${key}`);
-    return handler();
-  });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
-
-function renderApp(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
+const organizationsList = () => json(200, { organizations: [demoOrganization] });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   setAccessToken(null);
+  window.localStorage.clear();
 });
 
 describe('authentication flow', () => {
@@ -63,11 +29,15 @@ describe('authentication flow', () => {
   });
 
   it('restores the session from the refresh cookie and shows the dashboard', async () => {
-    mockApi({ 'POST /api/auth/refresh': () => json(200, { accessToken: 'token', user }) });
+    mockApi({
+      'POST /api/auth/refresh': activeSession,
+      'GET /api/organizations': organizationsList,
+    });
     renderApp('/');
 
     expect(await screen.findByRole('heading', { name: 'Welcome, Ana' })).toBeInTheDocument();
-    expect(screen.getByText('Ana Studio')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Ana Studio' })).toBeInTheDocument();
+    expect(screen.getByText('You are owner · 2 members')).toBeInTheDocument();
   });
 
   it('validates the login form without calling the API', async () => {
@@ -84,7 +54,8 @@ describe('authentication flow', () => {
   it('logs in and opens the dashboard', async () => {
     mockApi({
       'POST /api/auth/refresh': noSession,
-      'POST /api/auth/login': () => json(200, { accessToken: 'token', user }),
+      'POST /api/auth/login': () => json(200, { accessToken: 'token', user: demoUser }),
+      'GET /api/organizations': organizationsList,
     });
     renderApp('/login');
 
